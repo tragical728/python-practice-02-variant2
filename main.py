@@ -1,4 +1,7 @@
-print("=== КОНВЕРТЕР ЕДИНИЦ ===")
+import math
+
+from cli_support import ArgumentParser, finite_float, number_argument, precision_value, report_error, run
+
 
 # номер: (название, коэффициент/функция, единица до, единица после)
 CONVERTERS = {
@@ -14,6 +17,18 @@ CONVERTERS = {
 }
 
 
+CLI_CONVERSIONS = {
+    "celsius-fahrenheit": (1, "Celsius -> Fahrenheit"),
+    "km-miles": (2, "Kilometers -> Miles"),
+    "kg-pounds": (3, "Kilograms -> Pounds"),
+    "m-feet": (4, "Meters -> Feet"),
+    "liters-gallons": (5, "Liters -> Gallons"),
+    "mb-gb": (6, "Megabytes -> Gigabytes"),
+    "fahrenheit-celsius": (7, "Fahrenheit -> Celsius"),
+    "cm-inches": (8, "Centimeters -> Inches"),
+}
+
+
 def show_menu():
     print("\nВыберите конвертер:\n")
     for number, (title, _, _, _) in CONVERTERS.items():
@@ -26,20 +41,20 @@ def read_choice():
         try:
             choice = int(input("\nВаш выбор: "))
         except ValueError:
-            print("Ошибка: введите номер преобразования цифрой.")
+            report_error(ValueError("Введите номер преобразования цифрой."), "Выбор конвертера")
             continue
         if choice in CONVERTERS:
             return choice
-        print("Ошибка: неизвестный номер преобразования.")
+        report_error(ValueError("Неизвестный номер преобразования."), "Выбор конвертера")
 
 
 def read_value():
     """Запрашивает число, пока пользователь не введёт корректное значение."""
     while True:
         try:
-            return float(input("\nВведите значение: ").replace(",", "."))
-        except ValueError:
-            print("Ошибка: необходимо ввести число.")
+            return finite_float(input("\nВведите значение: "))
+        except ValueError as error:
+            report_error(error, "Ввод значения для преобразования")
 
 
 def ask_continue(prompt):
@@ -50,7 +65,7 @@ def ask_continue(prompt):
             return True
         if answer in ["нет", "н"]:
             return False
-        print("Ошибка: введите «да» или «нет».")
+        report_error(ValueError("Введите «да» или «нет»."), "Ответ на вопрос о продолжении")
 
 
 def format_number(value):
@@ -59,16 +74,63 @@ def format_number(value):
     return str(value)
 
 
-while True:
-    show_menu()
-    choice = read_choice()
-    value = read_value()
-
-    _, convert, unit_from, unit_to = CONVERTERS[choice]
+def convert_value(choice, value):
+    _, convert, _, _ = CONVERTERS[choice]
     result = convert(value)
-    print(f"\n{format_number(value)} {unit_from} = {result:.2f} {unit_to}\n")
+    if not math.isfinite(result):
+        raise OverflowError("Результат преобразования слишком большой.")
+    return result
 
-    if not ask_continue("Выполнить ещё одно преобразование? (да/нет): "):
-        break
 
-print("\nРабота программы завершена.")
+def interactive():
+    print("=== КОНВЕРТЕР ЕДИНИЦ ===")
+    while True:
+        show_menu()
+        choice = read_choice()
+        value = read_value()
+
+        title, _, unit_from, unit_to = CONVERTERS[choice]
+        try:
+            result = convert_value(choice, value)
+        except OverflowError as error:
+            report_error(error, title)
+        else:
+            print(f"\n{format_number(value)} {unit_from} = {result:.2f} {unit_to}\n")
+
+        if not ask_continue("Выполнить ещё одно преобразование? (да/нет): "):
+            break
+
+    print("\nРабота программы завершена.")
+
+
+def command_line():
+    parser = ArgumentParser(description="Конвертер единиц", allow_abbrev=False)
+    parser.add_argument("value", nargs="?", type=number_argument, help="исходное значение")
+    parser.add_argument("--conversion", choices=CLI_CONVERSIONS, help="вид преобразования")
+    parser.add_argument("--precision", type=precision_value, help="число знаков после запятой")
+    parser.add_argument("--list", action="store_true", help="показать список преобразований")
+    operation_context = "Разбор аргументов конвертера"
+
+    try:
+        args = parser.parse_args()
+        if args.list:
+            for name, (_, title) in CLI_CONVERSIONS.items():
+                print(f"{name}: {title}")
+            return
+        if args.value is None or args.conversion is None:
+            parser.error("Укажите значение и параметр --conversion или используйте --list.")
+        choice, title = CLI_CONVERSIONS[args.conversion]
+        operation_context = f"Преобразование {args.conversion}"
+        result = convert_value(choice, args.value)
+    except (ValueError, OverflowError) as error:
+        report_error(error, operation_context)
+        return 1
+
+    formatted = str(result) if args.precision is None else f"{result:.{args.precision}f}"
+    print(f"Input value: {format_number(args.value)}")
+    print(f"Conversion: {title}")
+    print(f"Result: {formatted}")
+
+
+if __name__ == "__main__":
+    raise SystemExit(run(interactive, command_line))
